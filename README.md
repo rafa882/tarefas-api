@@ -95,4 +95,3 @@ export async function alternarStatus(id: number): Promise<Tarefa> {
 <Image source={{ uri: `${API_URL}${tarefa.imagem}` }} />
 ```
 
-A API já habilita CORS, então não é preciso configuração extra no Metro.
