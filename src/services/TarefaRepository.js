@@ -1,13 +1,18 @@
+const Tarefa = require("../models/Tarefa");
 const tarefasIniciais = require("../data/tarefas");
 
-// Mesmo padrão do app: singleton com operações de listar, buscar e alternar status.
+// Campos retornados pela API (mesmo formato do app, sem metadados do Mongo).
+const CAMPOS_PUBLICOS = { _id: 0, __v: 0, createdAt: 0, updatedAt: 0 };
+
+function paraTarefa(doc) {
+  if (!doc) return undefined;
+  const { _id, __v, createdAt, updatedAt, ...tarefa } = doc;
+  return tarefa;
+}
+
+// Repositório singleton com persistência no MongoDB.
 class TarefaRepository {
   static instancia = null;
-
-  constructor() {
-    this.tarefas = tarefasIniciais.map((tarefa) => ({ ...tarefa }));
-    this.proximoId = Math.max(...this.tarefas.map((t) => t.id), 0) + 1;
-  }
 
   static getInstance() {
     if (TarefaRepository.instancia === null) {
@@ -16,41 +21,59 @@ class TarefaRepository {
     return TarefaRepository.instancia;
   }
 
-  listar() {
-    return this.tarefas.map((tarefa) => ({ ...tarefa }));
+  async listar() {
+    const tarefas = await Tarefa.find({}, CAMPOS_PUBLICOS).sort({ id: 1 }).lean();
+    return tarefas.map(paraTarefa);
   }
 
-  buscarPorId(id) {
-    const tarefa = this.tarefas.find((t) => t.id === id);
-    return tarefa ? { ...tarefa } : undefined;
+  async buscarPorId(id) {
+    const tarefa = await Tarefa.findOne({ id }, CAMPOS_PUBLICOS).lean();
+    return paraTarefa(tarefa);
   }
 
-  criar(dados) {
-    const tarefa = { id: this.proximoId++, ...dados };
-    this.tarefas.push(tarefa);
-    return { ...tarefa };
+  async criar(dados) {
+    const ultima = await Tarefa.findOne({}, { id: 1 }).sort({ id: -1 }).lean();
+    const proximoId = (ultima?.id ?? 0) + 1;
+
+    const tarefa = await Tarefa.create({ id: proximoId, ...dados });
+    return paraTarefa(tarefa.toObject());
   }
 
-  atualizar(id, dados, { parcial = false } = {}) {
-    const indice = this.tarefas.findIndex((t) => t.id === id);
-    if (indice === -1) return undefined;
+  async atualizar(id, dados, { parcial = false } = {}) {
+    const campos = parcial
+      ? dados
+      : { imagem: "/imagens/tarefa1.png", concluida: false, ...dados };
 
-    const atual = this.tarefas[indice];
-    this.tarefas[indice] = parcial ? { ...atual, ...dados } : { id: atual.id, ...dados };
-    return { ...this.tarefas[indice] };
+    const tarefa = await Tarefa.findOneAndUpdate(
+      { id },
+      { $set: campos },
+      { new: true, projection: CAMPOS_PUBLICOS }
+    ).lean();
+
+    return paraTarefa(tarefa);
   }
 
-  alternarStatus(id) {
-    const tarefa = this.buscarPorId(id);
+  async alternarStatus(id) {
+    const tarefa = await Tarefa.findOne({ id });
     if (!tarefa) return undefined;
-    return this.atualizar(id, { concluida: !tarefa.concluida }, { parcial: true });
+
+    tarefa.concluida = !tarefa.concluida;
+    await tarefa.save();
+    return paraTarefa(tarefa.toObject());
   }
 
-  remover(id) {
-    const indice = this.tarefas.findIndex((t) => t.id === id);
-    if (indice === -1) return false;
-    this.tarefas.splice(indice, 1);
-    return true;
+  async remover(id) {
+    const resultado = await Tarefa.deleteOne({ id });
+    return resultado.deletedCount > 0;
+  }
+
+  // Popula a coleção com as tarefas iniciais se ela estiver vazia.
+  async garantirSeed() {
+    const total = await Tarefa.countDocuments();
+    if (total === 0) {
+      await Tarefa.insertMany(tarefasIniciais);
+      console.log(`Seed: ${tarefasIniciais.length} tarefas inseridas no MongoDB`);
+    }
   }
 }
 

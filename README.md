@@ -25,7 +25,19 @@ npm run dev        # recarrega ao editar (nodemon)
 
 Servidor padrão: `http://localhost:3000`. Para mudar, crie um `.env` com `PORT=3001` (veja `.env.example`).
 
-Os dados começam com as 5 tarefas do app e ficam **em memória**: alterações são perdidas ao reiniciar.
+Os dados são persistidos no **MongoDB** (`MONGODB_URI` do `.env`). Na primeira execução, a coleção é populada com as 5 tarefas do app se estiver vazia.
+
+### Verificar os dados no banco
+
+```powershell
+# conexão + coleções + contagem
+node -e "require('dotenv').config();const m=require('mongoose');m.connect(process.env.MONGODB_URI).then(async()=>{const db=m.connection.db;console.log('DB:',m.connection.name);for(const c of await db.listCollections().toArray())console.log(c.name,await db.collection(c.name).countDocuments(),'docs');await m.disconnect()})"
+
+# com mongosh / MongoDB Compass
+mongosh "mongodb://127.0.0.1:27017/tarefas" --eval "db.tarefas.find().pretty()"
+```
+
+Se as tarefas continuarem lá depois de reiniciar o servidor, a persistência está funcionando.
 
 ## Endpoints
 
